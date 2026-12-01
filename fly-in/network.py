@@ -25,12 +25,22 @@ class Network:
 
     def __init__(self) -> None:
         self.zones: dict[str, Zone] = {}
+        self.positions: dict[tuple[int, int], str] = {}
         self.connections: dict[ConnectionKey, Connection] = {}
 
     def add_zone(self, zone: Zone, line_no: int | None = None) -> None:
-        """Register a zone, rejecting duplicate names."""
+        """Register a zone, rejecting duplicate names and positions."""
         if zone.name in self.zones:
             raise ParseError(f"duplicate zone name '{zone.name}'", line_no)
+        position = (zone.x, zone.y)
+        occupant = self.positions.get(position)
+        if occupant is not None:
+            raise ParseError(
+                f"zone '{zone.name}' shares position "
+                f"({zone.x}, {zone.y}) with zone '{occupant}'",
+                line_no,
+            )
+        self.positions[position] = zone.name
         self.zones[zone.name] = zone
 
     def add_connection(
