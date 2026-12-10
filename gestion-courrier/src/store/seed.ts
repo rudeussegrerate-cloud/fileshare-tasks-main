@@ -1,7 +1,16 @@
-import type { AppState, Mail, MailStatus, Priority, TimelineEvent } from '../types';
+import type { AppState, CircuitStep, Mail, MailStatus, Priority, TimelineEvent } from '../types';
 import { uid } from '../lib/utils';
 
 const DAY = 86_400_000;
+
+interface SeedStep {
+  service: string;
+  taskLabel: string;
+  status: CircuitStep['status'];
+  actor?: string;
+  note?: string;
+  actedDaysAgo?: number;
+}
 
 interface SeedMail {
   type: Mail['type'];
@@ -13,6 +22,13 @@ interface SeedMail {
   priority: Priority;
   nature: string;
   status: MailStatus;
+  confidentiality?: Mail['confidentiality'];
+  tasks?: string[];
+  onBehalfOf?: Mail['onBehalfOf'];
+  requiresResponse?: boolean;
+  circuit?: SeedStep[];
+  copies?: string[];
+  parentId?: number;
   createdDaysAgo: number;
   dueInDays: number;
   relances?: number;
@@ -23,6 +39,7 @@ interface SeedMail {
 
 export function buildSeed(): AppState {
   const now = Date.now();
+  const year = new Date(now).getFullYear();
 
   const directions = [
     { id: 'dir-dg', name: 'Direction Générale', code: 'DG' },
@@ -61,12 +78,21 @@ export function buildSeed(): AppState {
       priority: 'urgente',
       nature: 'Administratif',
       status: 'en_cours',
+      confidentiality: 'confidentiel',
+      tasks: ['Pour traitement', 'Pour information'],
+      onBehalfOf: { kind: 'external', name: 'Cabinet du Ministre', fonction: 'Secrétariat particulier' },
+      requiresResponse: true,
+      circuit: [
+        { service: 'srv-dg-sec', taskLabel: 'Pour traitement', status: 'done', actor: 'Moussa Traoré', actedDaysAgo: 4, note: 'Dossier transmis à la Direction Générale' },
+        { service: 'srv-dg-com', taskLabel: 'Pour information', status: 'active' },
+      ],
       createdDaysAgo: 6,
       dueInDays: 2,
       summary: 'Réunion programmée le mois prochain, présence du directeur général requise.',
       events: [
         [-6, 'creation', 'Moussa Traoré', 'Courrier enregistré au bureau d\'ordre'],
         [-6, 'affectation', 'Moussa Traoré', 'Affecté à Direction Générale / Secrétariat Général'],
+        [-4, 'circuit', 'Moussa Traoré', 'Étape « Pour traitement » validée (Secrétariat Général)'],
         [-4, 'statut', 'Moussa Traoré', 'Statut : Affecté → En cours'],
         [-2, 'commentaire', 'Awa Diop', 'Préparer l\'ordre du jour et la note de synthèse'],
       ],
@@ -80,13 +106,17 @@ export function buildSeed(): AppState {
       service: 'srv-fin-compta',
       priority: 'haute',
       nature: 'Facture',
-      status: 'affecte',
+      status: 'consulte',
+      confidentiality: 'normal',
+      tasks: ['Pour traitement'],
+      copies: ['srv-fin-budget'],
       createdDaysAgo: 3,
       dueInDays: -1,
       relances: 1,
       events: [
         [-3, 'creation', 'Moussa Traoré', 'Courrier enregistré au bureau d\'ordre'],
         [-3, 'affectation', 'Moussa Traoré', 'Affecté à Direction Financière / Comptabilité'],
+        [-2, 'consultation', 'Ibrahima Sow', 'Courrier consulté par le service destinataire'],
         [-1, 'relance', 'Moussa Traoré', 'Relance envoyée au service (délai dépassé)'],
       ],
     },
@@ -100,6 +130,11 @@ export function buildSeed(): AppState {
       priority: 'normale',
       nature: 'Administratif',
       status: 'traite',
+      tasks: ['Pour visa'],
+      circuit: [
+        { service: 'srv-rh-rec', taskLabel: 'Pour visa', status: 'done', actor: 'Fatou Ndiaye', actedDaysAgo: 4, note: 'Attestation conforme' },
+      ],
+      parentId: 3,
       createdDaysAgo: 10,
       dueInDays: 12,
       events: [
@@ -107,12 +142,13 @@ export function buildSeed(): AppState {
         [-10, 'affectation', 'Moussa Traoré', 'Affecté à Direction des Ressources Humaines / Recrutement'],
         [-7, 'statut', 'Fatou Ndiaye', 'Statut : Affecté → En cours'],
         [-5, 'piece_jointe', 'Fatou Ndiaye', 'Pièce jointe ajoutée : attestation_stage.pdf'],
-        [-4, 'statut', 'Fatou Ndiaye', 'Statut : En cours → Traité'],
+        [-4, 'circuit', 'Fatou Ndiaye', 'Étape « Pour visa » validée (Recrutement)'],
+        [-4, 'statut', 'Fatou Ndiaye', 'Statut : En cours → Traité (circuit complet)'],
       ],
     },
     {
       type: 'arrivee',
-      subject: 'Demande d\'attestation de travail — Mme Sarr',
+      subject: "Demande d'attestation de travail — Mme Sarr",
       sender: 'Aminata Sarr',
       recipient: 'Direction des Ressources Humaines',
       direction: 'dir-rh',
@@ -120,6 +156,7 @@ export function buildSeed(): AppState {
       priority: 'normale',
       nature: 'Administratif',
       status: 'cloture',
+      onBehalfOf: { kind: 'internal', name: 'Fatou Ndiaye', fonction: 'Agent Paie & Administration' },
       createdDaysAgo: 15,
       dueInDays: 10,
       summary: 'Attestation délivrée et remise en main propre.',
@@ -133,7 +170,7 @@ export function buildSeed(): AppState {
     },
     {
       type: 'arrivee',
-      subject: 'Appel d\'offres — fourniture de matériel informatique',
+      subject: "Appel d'offres — fourniture de matériel informatique",
       sender: 'Agence des Technologies',
       recipient: 'Direction Technique',
       direction: 'dir-tech',
@@ -141,6 +178,13 @@ export function buildSeed(): AppState {
       priority: 'haute',
       nature: 'Contrat',
       status: 'en_cours',
+      confidentiality: 'restreint',
+      tasks: ['Pour avis', 'Pour suite à donner'],
+      circuit: [
+        { service: 'srv-tech-info', taskLabel: 'Pour avis', status: 'active' },
+        { service: 'srv-fin-budget', taskLabel: 'Pour suite à donner', status: 'waiting' },
+      ],
+      copies: ['srv-dg-sec'],
       createdDaysAgo: 8,
       dueInDays: 5,
       summary: 'Dossier de consultation des entreprises à étudier avant réponse.',
@@ -161,6 +205,7 @@ export function buildSeed(): AppState {
       priority: 'urgente',
       nature: 'Administratif',
       status: 'enregistre',
+      requiresResponse: true,
       createdDaysAgo: 1,
       dueInDays: 3,
       events: [
@@ -176,15 +221,21 @@ export function buildSeed(): AppState {
       service: 'srv-dg-com',
       priority: 'haute',
       nature: 'Réclamation',
-      status: 'en_cours',
+      status: 'retourne',
+      tasks: ['Pour traitement'],
       createdDaysAgo: 5,
       dueInDays: -2,
       relances: 2,
+      circuit: [
+        { service: 'srv-dg-com', taskLabel: 'Pour traitement', status: 'rejected', actor: 'Awa Diop', actedDaysAgo: 1, note: 'Dossier incomplet : numéro de commande manquant' },
+      ],
       events: [
         [-5, 'creation', 'Moussa Traoré', 'Courrier enregistré au bureau d\'ordre'],
         [-5, 'affectation', 'Moussa Traoré', 'Affecté à Direction Générale / Communication'],
         [-3, 'statut', 'Awa Diop', 'Statut : Affecté → En cours'],
         [-2, 'relance', 'Moussa Traoré', 'Relance envoyée au service (délai dépassé)'],
+        [-1, 'circuit', 'Awa Diop', 'Étape « Pour traitement » rejetée (Communication)'],
+        [-1, 'retour', 'Awa Diop', 'Courrier retourné à l\'expéditeur pour complément'],
         [-1, 'relance', 'Moussa Traoré', 'Relance envoyée au service (délai dépassé)'],
       ],
     },
@@ -198,6 +249,8 @@ export function buildSeed(): AppState {
       priority: 'basse',
       nature: 'Administratif',
       status: 'affecte',
+      tasks: ['Pour information', 'Pour classement'],
+      copies: ['srv-rh-rec', 'srv-fin-compta', 'srv-tech-info'],
       createdDaysAgo: 2,
       dueInDays: 7,
       events: [
@@ -234,6 +287,7 @@ export function buildSeed(): AppState {
       priority: 'normale',
       nature: 'Administratif',
       status: 'enregistre',
+      onBehalfOf: { kind: 'internal', name: 'Moussa Traoré', fonction: "Bureau d'ordre" },
       createdDaysAgo: 0,
       dueInDays: 4,
       events: [
@@ -250,6 +304,8 @@ export function buildSeed(): AppState {
       priority: 'urgente',
       nature: 'Facture',
       status: 'en_cours',
+      confidentiality: 'restreint',
+      tasks: ['Pour traitement'],
       createdDaysAgo: 4,
       dueInDays: 1,
       events: [
@@ -287,12 +343,25 @@ export function buildSeed(): AppState {
   for (const s of seeds) {
     const createdAt = new Date(now - s.createdDaysAgo * DAY).toISOString();
     const dueDate = new Date(now + s.dueInDays * DAY).toISOString();
-    const reference = `${s.type === 'arrivee' ? 'ARR' : 'DEP'}-${new Date(now).getFullYear()}-${String(seq).padStart(4, '0')}`;
-    seq += 1;
+    const reference = `${s.type === 'arrivee' ? 'ARR' : 'DEP'}-${year}-${String(seq).padStart(4, '0')}`;
+    const dirCode = directions.find((d) => d.id === s.direction)?.code ?? 'ENT';
+    const publicRef = `N°${String(seq).padStart(4, '0')}/${year}/${dirCode}/COUR`;
     const id = uid();
+    seq += 1;
+    const circuit: CircuitStep[] = (s.circuit ?? []).map((step, i) => ({
+      id: uid(),
+      order: i,
+      serviceId: services.find((x) => x.id === step.service)?.id ?? step.service,
+      taskLabel: step.taskLabel,
+      status: step.status,
+      actor: step.actor,
+      actedAt: step.actedDaysAgo !== undefined ? new Date(now - step.actedDaysAgo * DAY).toISOString() : undefined,
+      note: step.note,
+    }));
     const mail: Mail = {
       id,
       reference,
+      publicRef,
       type: s.type,
       subject: s.subject,
       sender: s.sender,
@@ -302,6 +371,13 @@ export function buildSeed(): AppState {
       priority: s.priority,
       nature: s.nature,
       status: s.status,
+      confidentiality: s.confidentiality ?? 'normal',
+      tasks: s.tasks ?? [],
+      onBehalfOf: s.onBehalfOf,
+      requiresResponse: s.requiresResponse ?? false,
+      circuit,
+      copies: (s.copies ?? []).map((serviceId) => ({ serviceId })),
+      parentId: undefined,
       createdAt,
       dueDate,
       closedAt: s.status === 'cloture' ? new Date(now - 8 * DAY).toISOString() : undefined,
@@ -328,6 +404,13 @@ export function buildSeed(): AppState {
     }
   }
 
+  // Rétablir les liens parent : parentId stockait l'index du parent dans `seeds`.
+  for (let i = 0; i < seeds.length; i++) {
+    const p = seeds[i].parentId;
+    if (p === undefined) continue;
+    mails[i].parentId = mails[p]?.id;
+  }
+
   const notifs = [
     {
       id: uid(),
@@ -340,7 +423,7 @@ export function buildSeed(): AppState {
       id: uid(),
       ts: new Date(now - 2 * DAY).toISOString(),
       mailId: mails[6].id,
-      message: `2ᵉ relance sur « ${mails[6].subject} »`,
+      message: `Courrier retourné : « ${mails[6].subject} »`,
       read: false,
     },
     {

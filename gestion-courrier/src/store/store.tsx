@@ -1,7 +1,16 @@
 import React, { createContext, useContext, useEffect, useMemo, useReducer } from 'react';
-import type { AppState, Attachment, Mail, MailStatus, Notif, TimelineEvent } from '../types';
+import type {
+  AppState,
+  Attachment,
+  CircuitStep,
+  Mail,
+  MailStatus,
+  Notif,
+  OnBehalfOf,
+  TimelineEvent,
+} from '../types';
 import { buildSeed } from './seed';
-import { nextRef, uid } from '../lib/utils';
+import { nextPublicRef, nextRef, uid } from '../lib/utils';
 
 const STORAGE_KEY = 'courritrack-state-v1';
 
@@ -17,6 +26,16 @@ export interface NewMailInput {
   dueDate: string;
   summary?: string;
   attachments: Array<{ name: string; size: number }>;
+  confidentiality: Mail['confidentiality'];
+  tasks: string[];
+  onBehalfOf?: OnBehalfOf;
+  requiresResponse: boolean;
+  /** Étapes du circuit de validation, dans l'ordre. */
+  circuit: Array<{ serviceId: string; taskLabel: string }>;
+  /** Services destinataires d'une copie pour information. */
+  copyServiceIds: string[];
+  /** Courrier auquel celui-ci répond. */
+  parentId?: string;
 }
 
 type Action =
@@ -26,6 +45,10 @@ type Action =
   | { kind: 'add-mail'; input: NewMailInput }
   | { kind: 'assign'; mailId: string; directionId: string; serviceId: string }
   | { kind: 'set-status'; mailId: string; status: MailStatus }
+  | { kind: 'consult'; mailId: string }
+  | { kind: 'return-mail'; mailId: string }
+  | { kind: 'step-act'; mailId: string; stepId: string; action: 'done' | 'rejected'; note?: string }
+  | { kind: 'copy-consult'; mailId: string; serviceId: string }
   | { kind: 'relance'; mailId: string }
   | { kind: 'add-attachment'; mailId: string; name: string; size: number }
   | { kind: 'add-comment'; mailId: string; text: string }
@@ -52,13 +75,51 @@ function load(): AppState {
   return buildSeed();
 }
 
+function actorName(state: AppState): string {
+  return state.users.find((u) => u.id === state.currentUserId)?.name ?? 'Système';
+}
+
 function event(state: AppState, mailId: string, type: TimelineEvent['type'], label: string): TimelineEvent {
-  const actor = state.users.find((u) => u.id === state.currentUserId)?.name ?? 'Système';
-  return { id: uid(), mailId, ts: new Date().toISOString(), type, actor, label };
+  return { id: uid(), mailId, ts: new Date().toISOString(), type, actor: actorName(state), label };
 }
 
 function notify(mailId: string | undefined, message: string): Notif {
   return { id: uid(), ts: new Date().toISOString(), mailId, message, read: false };
+}
+
+function statusLabel(s: MailStatus): string {
+  const labels: Record<MailStatus, string> = {
+    enregistre: 'Enregistré',
+    affecte: 'Affecté',
+    consulte: 'Consulté',
+    en_cours: 'En cours',
+    traite: 'Traité',
+    cloture: 'Clôturé',
+    retourne: 'Retourné',
+  };
+  return labels[s];
+}
+
+function applyStatus(mails: Mail[], mailId: string, status: MailStatus): Mail[] {
+  return mails.map((m) =>
+    m.id === mailId
+      ? {
+          ...m,
+          status,
+          closedAt: status === 'cloture' ? new Date().toISOString() : m.closedAt,
+        }
+      : m,
+  );
+}
+
+function buildCircuit(input: NewMailInput): CircuitStep[] {
+  return input.circuit.map((s, i) => ({
+    id: uid(),
+    order: i,
+    serviceId: s.serviceId,
+    taskLabel: s.taskLabel,
+    status: i === 0 ? ('active' as const) : ('waiting' as const),
+  }));
 }
 
 function reducer(state: AppState, action: Action): AppState {
@@ -87,9 +148,14 @@ function reducer(state: AppState, action: Action): AppState {
     case 'add-mail': {
       const now = Date.now();
       const input = action.input;
+      const orgCode =
+        state.directions.find(
+          (d) => d.id === (input.type === 'arrivee' ? input.directionId : undefined),
+        )?.code ?? 'ENT';
       const mail: Mail = {
         id: uid(),
         reference: nextRef(state.seq, input.type, now),
+        publicRef: nextPublicRef(state.seq, orgCode, now),
         type: input.type,
         subject: input.subject,
         sender: input.sender,
@@ -99,6 +165,13 @@ function reducer(state: AppState, action: Action): AppState {
         priority: input.priority,
         nature: input.nature,
         status: 'enregistre',
+        confidentiality: input.confidentiality,
+        tasks: input.tasks,
+        onBehalfOf: input.onBehalfOf,
+        requiresResponse: input.requiresResponse,
+        circuit: buildCircuit(input),
+        copies: input.copyServiceIds.map((serviceId) => ({ serviceId })),
+        parentId: input.parentId,
         createdAt: new Date(now).toISOString(),
         dueDate: input.dueDate,
         summary: input.summary,
@@ -107,7 +180,7 @@ function reducer(state: AppState, action: Action): AppState {
             id: uid(),
             name: a.name,
             size: a.size,
-            addedBy: state.users.find((u) => u.id === state.currentUserId)?.name ?? '',
+            addedBy: actorName(state),
             addedAt: new Date(now).toISOString(),
           }),
         ),
@@ -122,7 +195,9 @@ function reducer(state: AppState, action: Action): AppState {
       const srv = state.services.find((s) => s.id === action.serviceId)?.name ?? '';
       const ev = event(state, action.mailId, 'affectation', `Affecté à ${dir} / ${srv}`);
       const mails = state.mails.map((m) =>
-        m.id === action.mailId && m.status === 'enregistre' ? { ...m, status: 'affecte' as const } : m,
+        m.id === action.mailId && (m.status === 'enregistre' || m.status === 'retourne')
+          ? { ...m, status: 'affecte' as const }
+          : m,
       );
       const notif = notify(action.mailId, `Courrier affecté à ${dir} / ${srv}`);
       return { ...state, mails, events: [...state.events, ev], notifs: [notif, ...state.notifs] };
@@ -131,30 +206,109 @@ function reducer(state: AppState, action: Action): AppState {
     case 'set-status': {
       const mail = state.mails.find((m) => m.id === action.mailId);
       if (!mail || mail.status === action.status) return state;
-      const labels: Record<MailStatus, string> = {
-        enregistre: 'Enregistré',
-        affecte: 'Affecté',
-        en_cours: 'En cours',
-        traite: 'Traité',
-        cloture: 'Clôturé',
-      };
       const type = action.status === 'cloture' ? 'cloture' : 'statut';
       const ev = event(
         state,
         action.mailId,
         type,
-        `Statut : ${labels[mail.status]} → ${labels[action.status]}`,
+        `Statut : ${statusLabel(mail.status)} → ${statusLabel(action.status)}`,
       );
-      const mails = state.mails.map((m) =>
-        m.id === action.mailId
-          ? {
-              ...m,
-              status: action.status,
-              closedAt: action.status === 'cloture' ? new Date().toISOString() : m.closedAt,
-            }
-          : m,
+      return {
+        ...state,
+        mails: applyStatus(state.mails, action.mailId, action.status),
+        events: [...state.events, ev],
+      };
+    }
+
+    case 'consult': {
+      const mail = state.mails.find((m) => m.id === action.mailId);
+      if (!mail || mail.status !== 'affecte') return state;
+      const ev = event(state, action.mailId, 'consultation', 'Courrier consulté par le service destinataire');
+      return {
+        ...state,
+        mails: applyStatus(state.mails, action.mailId, 'consulte'),
+        events: [...state.events, ev],
+      };
+    }
+
+    case 'return-mail': {
+      const mail = state.mails.find((m) => m.id === action.mailId);
+      if (!mail || mail.status === 'retourne' || mail.status === 'cloture') return state;
+      const ev = event(state, action.mailId, 'retour', 'Courrier retourné à l\'expéditeur pour complément');
+      const notif = notify(action.mailId, `Courrier retourné : « ${mail.subject} »`);
+      return {
+        ...state,
+        mails: applyStatus(state.mails, action.mailId, 'retourne'),
+        events: [...state.events, ev],
+        notifs: [notif, ...state.notifs],
+      };
+    }
+
+    case 'step-act': {
+      const mail = state.mails.find((m) => m.id === action.mailId);
+      if (!mail) return state;
+      const step = mail.circuit.find((s) => s.id === action.stepId);
+      if (!step || (step.status !== 'active' && step.status !== 'waiting')) return state;
+      const who = actorName(state);
+      const srv = state.services.find((s) => s.id === step.serviceId)?.name ?? '';
+      const circuit = mail.circuit.map((s) => {
+        if (s.id === action.stepId) {
+          return {
+            ...s,
+            status: (action.action === 'done' ? 'done' : 'rejected') as CircuitStep['status'],
+            actor: who,
+            actedAt: new Date().toISOString(),
+            note: action.note,
+          };
+        }
+        if (action.action === 'done' && s.status === 'waiting' && s.order === step.order + 1) {
+          return { ...s, status: 'active' as const };
+        }
+        return s;
+      });
+      const allDone = circuit.every((s) => s.status === 'done');
+      const ev = event(
+        state,
+        mail.id,
+        'circuit',
+        action.action === 'done'
+          ? `Étape « ${step.taskLabel} » validée (${srv})`
+          : `Étape « ${step.taskLabel} » rejetée (${srv})`,
       );
-      return { ...state, mails, events: [...state.events, ev] };
+      let events = [...state.events, ev];
+      let mails = state.mails.map((m) => (m.id === mail.id ? { ...m, circuit } : m));
+      if (action.action === 'done' && allDone && mail.status !== 'traite') {
+        events = [
+          ...events,
+          event(state, mail.id, 'statut', `Statut : ${statusLabel(mail.status)} → Traité (circuit complet)`),
+        ];
+        mails = applyStatus(mails, mail.id, 'traite');
+      }
+      if (action.action === 'rejected') {
+        events = [
+          ...events,
+          event(state, mail.id, 'retour', 'Courrier retourné à l\'expéditeur pour complément'),
+        ];
+        mails = applyStatus(mails, mail.id, 'retourne');
+      }
+      return { ...state, mails, events };
+    }
+
+    case 'copy-consult': {
+      const mail = state.mails.find((m) => m.id === action.mailId);
+      if (!mail) return state;
+      const srv = state.services.find((s) => s.id === action.serviceId)?.name ?? '';
+      const copies = mail.copies.map((c) =>
+        c.serviceId === action.serviceId && !c.consultedAt
+          ? { ...c, consultedAt: new Date().toISOString() }
+          : c,
+      );
+      const ev = event(state, mail.id, 'consultation', `Copie pour information consultée (${srv})`);
+      return {
+        ...state,
+        mails: state.mails.map((m) => (m.id === mail.id ? { ...m, copies } : m)),
+        events: [...state.events, ev],
+      };
     }
 
     case 'relance': {
@@ -171,12 +325,11 @@ function reducer(state: AppState, action: Action): AppState {
     }
 
     case 'add-attachment': {
-      const who = state.users.find((u) => u.id === state.currentUserId)?.name ?? '';
       const att: Attachment = {
         id: uid(),
         name: action.name,
         size: action.size,
-        addedBy: who,
+        addedBy: actorName(state),
         addedAt: new Date().toISOString(),
       };
       const ev = event(state, action.mailId, 'piece_jointe', `Pièce jointe ajoutée : ${action.name}`);

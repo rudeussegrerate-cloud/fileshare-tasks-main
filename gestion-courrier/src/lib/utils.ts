@@ -1,4 +1,4 @@
-import type { Mail, MailStatus, Priority, Role } from '../types';
+import type { Confidentiality, Mail, MailStatus, Priority, Role } from '../types';
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -44,12 +44,27 @@ export function fmtSize(bytes: number): string {
 export const STATUS_LABELS: Record<MailStatus, string> = {
   enregistre: 'Enregistré',
   affecte: 'Affecté',
+  consulte: 'Consulté',
   en_cours: 'En cours',
   traite: 'Traité',
   cloture: 'Clôturé',
+  retourne: 'Retourné',
 };
 
-export const STATUS_ORDER: MailStatus[] = ['enregistre', 'affecte', 'en_cours', 'traite', 'cloture'];
+export const STATUS_ORDER: MailStatus[] = [
+  'enregistre',
+  'affecte',
+  'consulte',
+  'en_cours',
+  'traite',
+  'cloture',
+];
+
+export const CONFIDENTIALITY_LABELS: Record<Confidentiality, string> = {
+  normal: 'Normal',
+  restreint: 'Restreint',
+  confidentiel: 'Confidentiel',
+};
 
 export const PRIORITY_LABELS: Record<Priority, string> = {
   basse: 'Basse',
@@ -68,6 +83,12 @@ export function nextRef(seq: number, type: 'arrivee' | 'depart', now: number): s
   const prefix = type === 'arrivee' ? 'ARR' : 'DEP';
   const year = new Date(now).getFullYear();
   return `${prefix}-${year}-${String(seq).padStart(4, '0')}`;
+}
+
+/** Numéro officiel du courrier, style N°0007/2026/ENT/COUR. */
+export function nextPublicRef(seq: number, orgCode: string, now: number): string {
+  const year = new Date(now).getFullYear();
+  return `N°${String(seq).padStart(4, '0')}/${year}/${orgCode}/COUR`;
 }
 
 export function cx(...parts: Array<string | false | undefined>): string {

@@ -17,6 +17,7 @@ export function MailList() {
   const [statusFilter, setStatusFilter] = useState<MailStatus | 'retard' | 'all'>(nav.mailFilter ?? 'all');
   const [dirFilter, setDirFilter] = useState('all');
   const [prioFilter, setPrioFilter] = useState<Priority | 'all'>('all');
+  const [confFilter, setConfFilter] = useState<'all' | 'normal' | 'restreint' | 'confidentiel'>('all');
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
@@ -30,16 +31,17 @@ export function MailList() {
       })
       .filter((m) => dirFilter === 'all' || m.directionId === dirFilter)
       .filter((m) => prioFilter === 'all' || m.priority === prioFilter)
+      .filter((m) => confFilter === 'all' || m.confidentiality === confFilter)
       .filter((m) =>
         q === ''
           ? true
-          : [m.reference, m.subject, m.sender, m.recipient, m.nature]
+          : [m.reference, m.publicRef, m.subject, m.sender, m.recipient, m.nature]
               .join(' ')
               .toLowerCase()
               .includes(q),
       )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [state.mails, tab, statusFilter, dirFilter, prioFilter, query, now]);
+  }, [state.mails, tab, statusFilter, dirFilter, prioFilter, confFilter, query, now]);
 
   const dirName = (id: string) => state.directions.find((d) => d.id === id)?.name ?? '—';
   const srvName = (id: string) => state.services.find((s) => s.id === id)?.name ?? '—';
@@ -102,6 +104,16 @@ export function MailList() {
           <option value="normale">Normale</option>
           <option value="basse">Basse</option>
         </select>
+        <select
+          value={confFilter}
+          onChange={(e) => setConfFilter(e.target.value as typeof confFilter)}
+          style={{ minWidth: 130 }}
+        >
+          <option value="all">Toute confidentialité</option>
+          <option value="normal">Normal</option>
+          <option value="restreint">Restreint</option>
+          <option value="confidentiel">Confidentiel</option>
+        </select>
         <input
           type="search"
           placeholder="Référence, objet, expéditeur…"
@@ -120,7 +132,7 @@ export function MailList() {
           <table>
             <thead>
               <tr>
-                <th>Référence</th>
+                <th>N° officiel</th>
                 <th>Objet</th>
                 <th>Type</th>
                 <th>Direction / Service</th>
@@ -136,7 +148,10 @@ export function MailList() {
                   className="clickable"
                   onClick={() => go({ page: 'mails', mailFilter: statusFilter, mailId: m.id })}
                 >
-                  <td className="mail-ref">{m.reference}</td>
+                  <td>
+                    <div className="mail-ref">{m.publicRef}</div>
+                    <div className="mail-meta">{m.reference}</div>
+                  </td>
                   <td>
                     <div className="mail-subject">{m.subject}</div>
                     <div className="mail-meta">
