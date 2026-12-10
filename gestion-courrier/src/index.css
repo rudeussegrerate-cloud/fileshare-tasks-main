@@ -508,6 +508,54 @@ tr.clickable { cursor: pointer; }
 
 .action-row { display: flex; gap: 0.6rem; flex-wrap: wrap; }
 
+/* ---------- Circuit de validation ---------- */
+.circuit { list-style: none; margin: 0; padding: 0; }
+.circuit-step {
+  display: flex;
+  gap: 0.8rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 0.6rem;
+  background: var(--surface);
+  align-items: flex-start;
+}
+.circuit-step.step-active { border-color: var(--primary); background: #f4f8ff; }
+.circuit-step.step-done { border-color: #bfe6d2; background: #f2fbf6; }
+.circuit-step.step-rejected { border-color: #f2c4c4; background: #fdf4f4; }
+.circuit-icon {
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+  background: #eef1f6;
+  color: var(--muted);
+}
+.step-active .circuit-icon { background: var(--primary); color: #fff; }
+.step-done .circuit-icon { background: var(--success); color: #fff; }
+.step-rejected .circuit-icon { background: var(--danger); color: #fff; }
+.circuit-body { flex: 1; min-width: 0; }
+.circuit-title { font-weight: 600; }
+.circuit-meta { display: flex; gap: 0.6rem; flex-wrap: wrap; color: var(--muted); font-size: 0.83rem; margin-top: 0.15rem; }
+.circuit-note { font-size: 0.85rem; font-style: italic; color: var(--muted); margin-top: 0.25rem; }
+
+/* ---------- Tâches demandées ---------- */
+.task-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: #eef3ff;
+  color: var(--primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin: 0 0.3rem 0.3rem 0;
+}
+
 /* ---------- Impression ---------- */
 .print-area { display: none; }
 
